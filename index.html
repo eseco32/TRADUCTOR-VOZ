@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#2f6fed" />
+  <link rel="manifest" href="manifest.json">
+  <title>Traductor por Voz (PWA)</title>
+  <style>
+    :root { font-family: system-ui, Arial, sans-serif; }
+    body { margin: 0; background:#f6f7fb; color:#111; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 18px; }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    p  { margin: 0 0 12px; color:#333; font-size: 14px; }
+    .card { background:#fff; border-radius: 16px; padding: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.08); }
+    .row { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .two { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+    @media (max-width: 700px){ .two{ grid-template-columns:1fr; } }
+    label { display:block; font-size: 12px; color:#444; margin-bottom: 6px; }
+    select, button, textarea {
+      width: 100%; padding: 11px 12px; border-radius: 12px; border:1px solid #d6d9e6;
+      font-size: 14px; background:#fff;
+    }
+    textarea{ min-height: 140px; resize: vertical; background:#fbfcff; }
+    button { cursor: pointer; border: 0; background:#2f6fed; color:#fff; font-weight: 700; }
+    button.secondary { background:#e9ecf6; color:#111; border:1px solid #d6d9e6; }
+    button.danger { background:#e83b3b; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top: 10px; }
+    .actions button { width: auto; padding: 10px 14px; }
+    .status { margin-top: 10px; font-size: 13px; color:#2b2b2b; display:flex; gap:10px; align-items:center; flex-wrap:wrap;}
+    .pill { display:inline-block; padding:4px 10px; border-radius: 999px; background:#eef2ff; color:#223; font-size:12px; }
+    .hint { font-size: 12px; color:#666; margin-top: 10px; line-height: 1.35; }
+    .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>🎙️ Traductor por voz (instalable)</h1>
+      <p>Hablás → se transcribe → se traduce automáticamente. Ideal Android Chrome/Edge.</p>
+
+      <div class="two">
+        <div>
+          <label for="sourceLang">Idioma de entrada (lo que hablás)</label>
+          <select id="sourceLang">
+            <option value="es-AR" selected>Español (Argentina)</option>
+            <option value="es-ES">Español (España)</option>
+            <option value="en-US">Inglés (USA)</option>
+            <option value="pt-BR">Portugués (Brasil)</option>
+            <option value="fr-FR">Francés</option>
+            <option value="it-IT">Italiano</option>
+            <option value="de-DE">Alemán</option>
+          </select>
+        </div>
+        <div>
+          <label for="targetLang">Idioma de salida (traducción)</label>
+          <select id="targetLang">
+            <option value="en" selected>Inglés</option>
+            <option value="es">Español</option>
+            <option value="pt">Portugués</option>
+            <option value="fr">Francés</option>
+            <option value="it">Italiano</option>
+            <option value="de">Alemán</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="two" style="margin-top:12px;">
+        <div>
+          <label for="recognized">Texto reconocido</label>
+          <textarea id="recognized" placeholder="Acá aparece lo que entiende el micrófono…"></textarea>
+          <div class="actions">
+            <button id="btnStart">▶️ Escuchar</button>
+            <button id="btnStop" class="danger" disabled>⏹️ Parar</button>
+            <button id="btnClear" class="secondary">🧹 Limpiar</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="translated">Traducción</label>
+          <textarea id="translated" placeholder="Acá aparece la traducción…"></textarea>
+          <div class="actions">
+            <button id="btnSpeak" class="secondary">🔊 Leer</button>
+            <button id="btnCopy" class="secondary">📋 Copiar</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="status">
+        <span class="pill" id="pill">Listo</span>
+        <span id="statusText">—</span>
+        <span class="pill" id="netPill">🌐 online</span>
+      </div>
+
+      <div class="hint">
+        🔒 Para que el micrófono funcione en celular, abrilo por <b>HTTPS</b> (ej. GitHub Pages / Netlify).<br/>
+        Traducción: usa <span class="mono">LibreTranslate</span> demo (puede tener límites).
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // Registrar Service Worker (PWA offline UI)
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  // --- UI ---
+  const sourceLangEl = document.getElementById('sourceLang');
+  const targetLangEl = document.getElementById('targetLang');
+  const recognizedEl = document.getElementById('recognized');
+  const translatedEl = document.getElementById('translated');
+  const btnStart = document.getElementById('btnStart');
+  const btnStop = document.getElementById('btnStop');
+  const btnClear = document.getElementById('btnClear');
+  const btnSpeak = document.getElementById('btnSpeak');
+  const btnCopy = document.getElementById('btnCopy');
+  const pill = document.getElementById('pill');
+  const statusText = document.getElementById('statusText');
+  const netPill = document.getElementById('netPill');
+
+  const setStatus = (state, text) => {
+    pill.textContent = state;
+    statusText.textContent = text || '';
+  };
+
+  const setNet = () => {
+    netPill.textContent = navigator.onLine ? "🌐 online" : "📴 sin internet";
+  };
+  window.addEventListener("online", setNet);
+  window.addEventListener("offline", setNet);
+  setNet();
+
+  // --- Speech Recognition ---
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    setStatus("No compatible", "Este navegador no soporta SpeechRecognition. En Android: probá Chrome/Edge.");
+    btnStart.disabled = true;
+    return;
+  }
+
+  const rec = new SpeechRecognition();
+  rec.interimResults = true;
+  rec.continuous = true;
+  rec.maxAlternatives = 1;
+
+  let isListening = false;
+  let finalTranscript = "";
+  let lastTranslatedSource = "";
+
+  const toTranslateCode = (locale) => (locale || "es").split("-")[0].toLowerCase();
+
+  const translate = async (text) => {
+    const q = (text || "").trim();
+    if (!q) { translatedEl.value = ""; return; }
+
+    const source = toTranslateCode(sourceLangEl.value);
+    const target = (targetLangEl.value || "en").toLowerCase();
+
+    if (q === lastTranslatedSource) return;
+    lastTranslatedSource = q;
+
+    if (!navigator.onLine) {
+      setStatus("Sin internet", "La traducción requiere conexión.");
+      return;
+    }
+
+    setStatus("Traduciendo…", `De ${source} → ${target}`);
+    try {
+      const res = await fetch("https://libretranslate.de/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ q, source, target, format: "text" })
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      translatedEl.value = data.translatedText || "";
+      setStatus("Listo", "Traducción actualizada");
+    } catch (err) {
+      setStatus("Error", "No se pudo traducir (posible límite del servicio).");
+      console.error(err);
+    }
+  };
+
+  let tmr = null;
+  const translateSoon = (text) => {
+    clearTimeout(tmr);
+    tmr = setTimeout(() => translate(text), 350);
+  };
+
+  rec.onstart = () => {
+    isListening = true;
+    btnStart.disabled = true;
+    btnStop.disabled = false;
+    setStatus("Escuchando", "Hablá cerca del micrófono…");
+  };
+
+  rec.onend = () => {
+    isListening = false;
+    btnStart.disabled = false;
+    btnStop.disabled = true;
+    setStatus("Detenido", "—");
+  };
+
+  rec.onerror = (e) => {
+    setStatus("Error", e.error || "Error de reconocimiento");
+  };
+
+  rec.onresult = (event) => {
+    let interim = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const txt = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalTranscript += txt + " ";
+      else interim += txt;
+    }
+    const combined = (finalTranscript + interim).trim();
+    recognizedEl.value = combined;
+    translateSoon(combined);
+  };
+
+  btnStart.addEventListener('click', async () => {
+    // En móviles conviene pedir permiso con gesto del usuario (este click)
+    finalTranscript = recognizedEl.value.trim();
+    lastTranslatedSource = "";
+    rec.lang = sourceLangEl.value;
+    try { rec.start(); } catch {}
+  });
+
+  btnStop.addEventListener('click', () => {
+    try { rec.stop(); } catch {}
+  });
+
+  btnClear.addEventListener('click', () => {
+    finalTranscript = "";
+    lastTranslatedSource = "";
+    recognizedEl.value = "";
+    translatedEl.value = "";
+    setStatus("Listo", "—");
+  });
+
+  sourceLangEl.addEventListener('change', () => {
+    if (isListening) rec.lang = sourceLangEl.value;
+    lastTranslatedSource = "";
+    translateSoon(recognizedEl.value);
+  });
+  targetLangEl.addEventListener('change', () => {
+    lastTranslatedSource = "";
+    translateSoon(recognizedEl.value);
+  });
+
+  btnSpeak.addEventListener('click', () => {
+    const text = translatedEl.value.trim();
+    if (!text) return;
+    const utter = new SpeechSynthesisUtterance(text);
+    const target = (targetLangEl.value || "en").toLowerCase();
+    utter.lang = target === "en" ? "en-US" : target;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+  });
+
+  btnCopy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(translatedEl.value);
+      setStatus("Copiado", "Traducción al portapapeles.");
+      setTimeout(() => setStatus("Listo","—"), 1200);
+    } catch {
+      setStatus("Error", "No pude copiar. Probá manualmente.");
+    }
+  });
+
+  setStatus("Listo", "Abrí por HTTPS y tocá “Escuchar”.");
+})();
+</script>
+</body>
+</html>

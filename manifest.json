@@ -1,0 +1,15 @@
+{
+  "name": "Traductor por Voz",
+  "short_name": "TraductorVoz",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#2f6fed",
+  "icons": [
+    {
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABb0lEQVR4nO2aMU7DQBCEv0i0QKQWcAEpQm0gK0gJpQm0gK0gJpQm0gK0gJpQm0gK0gJpQm0gK0gJpYvWb2c8bHc7uGm3m3m3n7i1wYwQkJpF1yq2l0gWJv0oA0iZ0wJr3VfQ8wqgJcGgZQYb6c5m0mWbQJgJx7w5g1h0jG8y1ZQnQ2c2mXk1oKqgk9g4Q2bQGx8bGgk9QkVtJw0bYk5o2yJg3w0Aq6zqj1mQ8f3cJ4vQjGxwQq8bqH1mQ1m8m7mJ0s9hJcQKc1o8pVg0A0iZ0wJr3VfQ8wqgJcGgZQYb6c5m0mWbQJgJx7w5g1h0jG8y1ZQnQ2c2mXk1oKqgk9g4Q2bQGx8bGgk9QkVtJw0bYk5o2yJg3w0Aq6zqj1mQ8f3cJ4vQjGxwQq8bqH1mQ1m8m7mJ0s9hJcQKc1o8pVg0A0iZ0wJr3VfQ8wqgJcGgZQf0p8A7m1c8qQwAAAABJRU5ErkJggg==",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}
