@@ -1,7 +1,10 @@
 "use strict";
 (() => {
   const $ = id => document.getElementById(id);
-  const source = $("sourceLang"), target = $("targetLang");
+  const source = $("sourceLang"), target = $("targetLang"), engine = $("engine");
+  const localAPI = window.Translator;
+  const localSupported = !!(localAPI && typeof localAPI.availability === "function" && typeof localAPI.create === "function");
+  const mayUseLocal = () => engine.value !== "online" && localSupported;
   const recognized = $("recognized"), translated = $("translated");
   const start = $("btnStart"), stop = $("btnStop"), clear = $("btnClear");
   const translateButton = $("btnTranslate"), speak = $("btnSpeak"), copy = $("btnCopy");
@@ -23,14 +26,103 @@
     net.textContent = navigator.onLine ? "● Con conexión" : "● Sin Internet";
     net.classList.toggle("offline", !navigator.onLine);
     translateButton.disabled = !recognized.value.trim() ||
-      (!navigator.onLine && language(source.value) !== target.value);
+      (!navigator.onLine && !mayUseLocal() && language(source.value) !== target.value);
   };
 
   // --- Traducción ---
-  // Mismo servicio que en la versión inicial. No se incluyen claves privadas.
-  const ENDPOINT = "https://libretranslate.de/translate";
+  // MyMemory: API pública, 500 bytes por consulta. Sin claves ni correos.
+  const ENDPOINT = "https://api.mymemory.translated.net/get";
+  // Caché efímera de fragmentos para no repetir las mismas consultas.
+  const segmentCache = new Map();
+  const utf8 = new TextEncoder();
+  const MAX_BYTES = 450;
+  const splitSegments = text => {
+    const pieces = [];
+    // Mantener oraciones y saltos como límites estables al dictar.
+    const units = text.match(/[^.!?\n]+[.!?]*|[.!?]+|\n+/gu) || [text];
+    for (const unit of units) {
+      if (!unit.trim()) { pieces.push({ text: unit, whitespace: true }); continue; }
+      let chunk = "";
+      for (const word of (unit.match(/\S+\s*|\s+/gu) || [])) {
+        if (utf8.encode(chunk + word).length <= MAX_BYTES) { chunk += word; continue; }
+        if (chunk) { pieces.push({ text: chunk }); chunk = ""; }
+        // Incluso una palabra excepcionalmente larga respeta el límite UTF-8.
+        for (const char of word) {
+          if (utf8.encode(chunk + char).length > MAX_BYTES) { pieces.push({ text: chunk }); chunk = ""; }
+          chunk += char;
+        }
+      }
+      if (chunk) pieces.push({ text: chunk });
+    }
+    return pieces;
+  };
+
+  function decodeEntities(value) {
+    const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+    return value.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (match, key) => {
+      if (key[0] !== "#") return named[key.toLowerCase()] ?? match;
+      const n = key[1].toLowerCase() === "x" ? parseInt(key.slice(2),16) : Number(key.slice(1));
+      return n >= 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : match;
+    });
+  }
+
+  async function translateOnline(q, from, to, controller, isCurrent) {
+    if (!navigator.onLine) { const error = new Error("Sin internet"); error.kind = "offline"; throw error; }
+    let output = "";
+    for (const piece of splitSegments(q)) {
+      if (!isCurrent()) throw new DOMException("Cancelado", "AbortError");
+      const text = piece.text.trim();
+      if (piece.whitespace || !text) { output += piece.text; continue; }
+      const lead = piece.text.match(/^\s*/u)[0], tail = piece.text.match(/\s*$/u)[0];
+      const cacheKey = JSON.stringify([from,to,text]);
+      let result = segmentCache.get(cacheKey);
+      if (result === undefined) {
+        const url = new URL(ENDPOINT);
+        url.search = new URLSearchParams({ q: text, langpair: from + "|" + to, mt: "1" }).toString();
+        const response = await fetch(url.href, {
+          signal: controller.signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer"
+        });
+        if (!response.ok) { const error = new Error("HTTP " + response.status); error.http = response.status; throw error; }
+        const data = await response.json();
+        const code = Number(data.responseStatus);
+        if (data.quotaFinished || code === 429) { const error = new Error("Cuota diaria"); error.kind = "quota"; throw error; }
+        if (code !== 200 || typeof data.responseData?.translatedText !== "string" || !data.responseData.translatedText.trim()) {
+          const error = new Error("Respuesta inválida"); error.http = Number.isFinite(code) ? code : undefined; throw error;
+        }
+        result = decodeEntities(data.responseData.translatedText).trim();
+        if (!isCurrent()) throw new DOMException("Cancelado", "AbortError");
+        if (segmentCache.size >= 160) segmentCache.delete(segmentCache.keys().next().value);
+        segmentCache.set(cacheKey,result);
+      }
+      output += lead + result + tail;
+    }
+    return output;
+  }
+
+  async function tryLocal(q, from, to, force, controller, isCurrent) {
+    if (!localSupported) return null;
+    const options = { sourceLanguage: from, targetLanguage: to };
+    const state = await localAPI.availability(options);
+    if (!isCurrent()) throw new DOMException("Cancelado", "AbortError");
+    if (state === "unavailable") return null;
+    // No descargar modelos automáticamente. Solo cuando el usuario eligió local
+    // y presionó Traducir, con la activación del gesto del usuario.
+    if (state !== "available" && !(engine.value === "local" && force)) return null;
+    const translator = await localAPI.create({ ...options, signal: controller.signal,
+      monitor(m) {
+        m.addEventListener("downloadprogress", event => {
+          if (isCurrent()) setStatus("Preparando idioma…", "Descarga local: " + Math.round(event.loaded * 100) + "%");
+        });
+      }
+    });
+    try {
+      if (!isCurrent()) throw new DOMException("Cancelado", "AbortError");
+      let result = await translator.translate(q, { signal: controller.signal });
+      return result;
+    } finally { translator.destroy?.(); }
+  }
   let timer = null, pending = null, generation = 0, lastSuccess = null;
-  const inputKey = () => JSON.stringify([recognized.value.trim(), language(source.value), target.value]);
+  const inputKey = () => JSON.stringify([recognized.value.trim(), language(source.value), target.value, engine.value]);
 
   function cancelPending() {
     clearTimeout(timer);
@@ -55,7 +147,7 @@
       setStatus("Listo", "Escribí un texto o usá el micrófono.");
       return;
     }
-    if (!navigator.onLine && language(source.value) !== target.value) {
+    if (!navigator.onLine && !mayUseLocal() && language(source.value) !== target.value) {
       setStatus("Sin Internet", "El texto se conserva. Podrás traducirlo cuando vuelva la conexión.");
       return;
     }
@@ -64,7 +156,7 @@
       return;
     }
     setStatus("Pendiente", "Esperando el texto…");
-    timer = setTimeout(() => runTranslation(), 700);
+    timer = setTimeout(() => runTranslation(), 950);
   }
 
   async function runTranslation(force = false) {
@@ -90,7 +182,7 @@
       setStatus("Listo", "Los idiomas son iguales; no fue necesario usar Internet.");
       return;
     }
-    if (!navigator.onLine) {
+    if (!navigator.onLine && !mayUseLocal()) {
       setStatus("Sin Internet", "Conectate y volvé a intentar.");
       return;
     }
@@ -102,35 +194,42 @@
     const timeout = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 20000);
-    setStatus("Traduciendo…", "Enviando el texto al servicio.");
+    }, engine.value === "local" && force ? 180000 : 45000);
+    setStatus("Traduciendo…", "Preparando la traducción.");
+    const isCurrent = () => generation === requestId && key === inputKey() && !controller.signal.aborted;
     try {
-      const response = await fetch(ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ q, source: from, target: to, format: "text" }),
-        signal: controller.signal
-      });
-      if (!response.ok) {
-        const err = new Error("HTTP " + response.status);
-        err.http = response.status;
-        throw err;
+      let result = null, used = "MyMemory";
+      if (mayUseLocal()) {
+        try { result = await tryLocal(q, from, to, force, controller, isCurrent); }
+        catch (error) {
+          if (!isCurrent()) throw error;
+          if (engine.value === "local") { error.kind = "local"; throw error; }
+        }
+        if (typeof result === "string" && result.trim()) used = "en dispositivo";
+        else result = null;
       }
-      const data = await response.json();
-      if (typeof data.translatedText !== "string") throw new Error("Respuesta inválida");
-      if (generation !== requestId || key !== inputKey()) return;
-      translated.value = data.translatedText;
+      if (result === null && engine.value === "local") {
+        const error = new Error("Motor local no disponible o idioma sin descargar"); error.kind = "local"; throw error;
+      }
+      if (result === null) {
+        setStatus("Traduciendo…", "Consultando MyMemory.");
+        result = await translateOnline(q, from, to, controller, isCurrent);
+      }
+      if (!isCurrent()) return;
+      translated.value = result;
       lastSuccess = key;
       resultButtons();
-      setStatus("Listo", "Traducción actualizada.");
+      setStatus("Listo", "Traducción actualizada (" + used + ").");
     } catch (error) {
       if (generation !== requestId || key !== inputKey()) return;
       if (controller.signal.aborted && !timedOut) return;
       const detail = timedOut ? "El servicio tardó demasiado." :
-        error.http === 429 ? "Se alcanzó el límite del servicio." :
-        error.http ? "El servicio respondió con un error (" + error.http + ")." :
-        "No se pudo conectar con LibreTranslate.";
-      setStatus("Error", detail + " Usá Traducir / reintentar. Tu texto no se perdió.");
+        error.kind === "quota" || error.http === 429 ? "Se alcanzó el límite gratuito de MyMemory." :
+        error.kind === "local" ? "Motor local no disponible o idioma sin descargar. Probá con Traducir / reintentar o elegí En línea." :
+        error.kind === "offline" ? "Necesitás conexión o un motor local listo." :
+        error.http ? "MyMemory respondió con un error (" + error.http + ")." :
+        "No se pudo conectar con MyMemory.";
+      setStatus("Error", detail + " Tu texto no se perdió.");
     } finally {
       clearTimeout(timeout);
       if (pending === controller) pending = null;
@@ -138,6 +237,7 @@
     }
   }
   recognized.addEventListener("input", scheduleTranslation);
+  engine.addEventListener("change", scheduleTranslation);
   translated.addEventListener("input", resultButtons);
   translateButton.addEventListener("click", () => runTranslation(true));
 
@@ -148,7 +248,7 @@
   window.addEventListener("offline", () => {
     cancelPending();
     connectionButtons();
-    if (language(source.value) === target.value && recognized.value.trim()) {
+    if ((language(source.value) === target.value || mayUseLocal()) && recognized.value.trim()) {
       scheduleTranslation();
     } else if (lastSuccess !== inputKey()) {
       setStatus("Sin Internet", "El texto se conserva. La traducción necesita Internet.");
@@ -225,7 +325,18 @@
         parts[i] = event.results[i][0].transcript;
       }
       recognized.value = [prefix, ...parts].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-      scheduleTranslation();
+      // Evitar consultas repetidas para resultados provisionales.
+      const hasFinal = Array.from(event.results).slice(event.resultIndex).some(part => part.isFinal);
+      const allFinal = Array.from(event.results).every(part => part.isFinal);
+      if (hasFinal && allFinal) scheduleTranslation();
+      else {
+        cancelPending();
+        if (lastSuccess !== inputKey()) {
+          lastSuccess = null; translated.value = ""; resultButtons();
+          setStatus("Escuchando…", "Esperando que termine la frase.");
+        }
+        connectionButtons();
+      }
     };
     instance.onerror = event => {
       if (recognition !== instance) return;
@@ -240,6 +351,7 @@
       recognition = null;
       voiceIdle();
       if (!voiceError) voiceStatus.textContent = "Micrófono detenido.";
+      if (recognized.value.trim() && lastSuccess !== inputKey()) scheduleTranslation();
     };
     try {
       instance.start();
@@ -261,6 +373,7 @@
     cancelVoice();
     cancelPending();
     lastSuccess = null;
+    segmentCache.clear();
     recognized.value = translated.value = "";
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     if (canRecognize) voiceStatus.textContent = "";

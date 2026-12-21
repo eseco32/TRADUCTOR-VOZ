@@ -7,7 +7,7 @@
   <meta name="description" content="Traductor por voz y texto. Escuchá, traducí y leé en otro idioma.">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" href="./icon-192.png">
-  <title>Traductor por Voz 1.1</title>
+  <title>Traductor por Voz 1.2</title>
   <style>
     :root{font-family:system-ui,Arial,sans-serif;color:#142239;background:#f6f7fb;color-scheme:light;font-size:16px}
     *{box-sizing:border-box}
@@ -28,6 +28,7 @@
     textarea{min-height:176px;resize:vertical;background:#fbfcff;line-height:1.55}
     textarea[readonly]{background:#f1f5fa}
     .panels{margin-top:20px}
+    .engine{margin-top:16px;max-width:480px}
     button{min-height:44px;padding:10px 14px;border-radius:11px;border:1px solid transparent;background:#245ed1;color:white;font-weight:700;cursor:pointer;line-height:1.25}
     button.secondary{background:#edf2fa;color:#1b3d76;border-color:#d4dfef}
     button.danger{background:#c52b38;color:white}
@@ -67,7 +68,7 @@
         <div class="brand">
           <img src="./icon-192.png" width="58" height="58" alt="">
           <div>
-            <div class="version">Versión 1.1</div>
+            <div class="version">Versión 1.2</div>
             <h1>Traductor por Voz</h1>
             <p class="intro">Hablá o escribí. Traducí y escuchá.</p>
           </div>
@@ -114,6 +115,14 @@
           </select>
         </div>
       </div>
+      <div class="engine">
+        <label for="engine">Motor de traducción</label>
+        <select id="engine">
+          <option value="auto" selected>Automático (local si está listo)</option>
+          <option value="online">En línea — MyMemory</option>
+          <option value="local">En dispositivo — si es compatible</option>
+        </select>
+      </div>
       <div class="two panels">
         <div>
           <label for="recognized">Texto de entrada</label>
@@ -142,7 +151,7 @@
       </div>
       <footer class="footer">
         <p id="pwaStatus" role="status">Comprobando disponibilidad sin conexión…</p>
-        <p>La interfaz puede abrirse sin conexión una vez guardada. La traducción usa LibreTranslate y requiere Internet; el reconocimiento depende del navegador y puede usar un servicio en línea. El texto se envía al servicio de traducción cuando se traduce.</p>
+        <p>La interfaz se guarda para abrir sin conexión. MyMemory recibe el texto de las traducciones en línea y tiene un límite gratuito diario. El motor local depende del navegador y puede necesitar descargar idiomas; elegilo y tocá Traducir / reintentar. El reconocimiento de voz puede usar un servicio en línea.</p>
       </footer>
     </section>
   </main>
