@@ -29,8 +29,126 @@
       (!navigator.onLine && !mayUseLocal() && language(source.value) !== target.value);
   };
 
+  // --- Preferencias privadas y consumo de MyMemory ---
+  // Guardar preferencias, correo optativo y contador numérico, nunca los textos.
+  const PREF_KEY = "traductor-voz:preferences";
+  const EMAIL_KEY = "traductor-voz:mymemory-email";
+  const USAGE_KEY = "traductor-voz:usage";
+  const emailInput = $("mymemoryEmail");
+  const emailStatus = $("emailStatus"), emailForm = $("emailSettings");
+  const usageText = $("usageText"), usageMode = $("usageMode");
+  const usageMeter = $("usageMeter"), quotaWarning = $("quotaWarning");
+  const validEmail = value => typeof value === "string" && value.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(value);
+  const readStorage = key => {
+    try { return window.localStorage.getItem(key); } catch (_) { return null; }
+  };
+  const writeStorage = (key, value) => {
+    try {
+      if (value === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, value);
+      return true;
+    } catch (_) { return false; }
+  };
+  const safeJSON = value => {
+    try { return JSON.parse(value); } catch (_) { return null; }
+  };
+  const pref = safeJSON(readStorage(PREF_KEY));
+  if (pref) {
+    if (["es-AR","es-ES","en-US","pt-BR","fr-FR","it-IT","de-DE"].includes(pref.source)) source.value = pref.source;
+    if (["en","es","pt","fr","it","de"].includes(pref.target)) target.value = pref.target;
+    if (["auto","online","local"].includes(pref.engine)) engine.value = pref.engine;
+  }
+  const savePreferences = () => writeStorage(PREF_KEY, JSON.stringify({
+    source: source.value, target: target.value, engine: engine.value
+  }));
+
+  const savedEmail = readStorage(EMAIL_KEY);
+  let activeEmail = validEmail(savedEmail) ? savedEmail : "";
+  emailInput.value = activeEmail;
+  emailStatus.textContent = activeEmail ? "Correo activo en esta instalación." : "Sin correo configurado.";
+
+  // Estimación de lo enviado (o intentado), según el día local.
+  // No es el saldo oficial: MyMemory determina el conteo y la cuota.
+  const localDay = () => {
+    const now = new Date();
+    return now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0") + "-" + String(now.getDate()).padStart(2,"0");
+  };
+  let usage = { day: localDay(), count: 0 };
+  const validUsage = record => !!record && typeof record.day === "string" &&
+    Number.isSafeInteger(record.count) && record.count >= 0;
+  function currentUsage() {
+    const day = localDay();
+    if (usage.day !== day) usage = { day, count: 0 };
+    const stored = safeJSON(readStorage(USAGE_KEY));
+    if (validUsage(stored) && stored.day === day) usage.count = Math.max(usage.count, stored.count);
+    return usage;
+  }
+  const fmt = number => new Intl.NumberFormat("es-AR",{maximumFractionDigits:0,useGrouping:"always"}).format(number);
+  function renderUsage() {
+    const count = currentUsage().count;
+    const limit = activeEmail ? 50000 : 5000;
+    usageText.textContent = fmt(count) + " / " + fmt(limit) + " caracteres";
+    usageMode.textContent = activeEmail
+      ? "Correo activo. Límite diario anunciado por MyMemory: 50.000 caracteres."
+      : "Sin correo. Límite diario anunciado por MyMemory: 5.000 caracteres.";
+    usageMeter.max = limit;
+    usageMeter.value = Math.min(count,limit);
+    quotaWarning.hidden = count < limit * 0.8;
+    quotaWarning.textContent = count >= limit
+      ? "La estimación llegó al límite anunciado. El servidor decide la cuota real; podés probar el motor local."
+      : "Te estás acercando al límite diario anunciado.";
+    if (!activeEmail && count >= limit * 0.8) quotaWarning.textContent += " Podés configurar tu correo para solicitar una cuota mayor.";
+  }
+  function recordOnlineAttempt(text) {
+    const record = currentUsage();
+    record.count = Math.min(Number.MAX_SAFE_INTEGER, record.count + Array.from(text).length);
+    writeStorage(USAGE_KEY, JSON.stringify(record));
+    renderUsage();
+  }
+  function setActiveEmail(value, message) {
+    if (activeEmail !== value && (timer !== null || pending !== null)) {
+      // No seguir enviando fragmentos de una consulta con el consentimiento anterior.
+      cancelPending();
+      setStatus("Configuración", "Correo actualizado. Tocá Traducir / reintentar para continuar.");
+    }
+    activeEmail = value;
+    emailInput.value = value;
+    emailStatus.textContent = message;
+    renderUsage();
+  }
+  emailForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const address = emailInput.value.trim();
+    if (!validEmail(address)) {
+      emailStatus.textContent = "Ingresá una dirección válida o usá Quitar correo.";
+      return;
+    }
+    const persisted = writeStorage(EMAIL_KEY,address);
+    setActiveEmail(address, persisted
+      ? "Correo guardado y activado. Se enviará solo a MyMemory en las consultas en línea."
+      : "Correo activado solo durante esta sesión: no se pudo guardar en el navegador.");
+  });
+  $("removeEmail").addEventListener("click", () => {
+    const persisted = writeStorage(EMAIL_KEY,null);
+    setActiveEmail("", persisted
+      ? "Correo eliminado. Las próximas consultas serán sin correo."
+      : "Correo desactivado en esta sesión. No se pudo borrar el almacenamiento; revisá los datos del sitio antes de cerrar.");
+  });
+  window.addEventListener("focus", renderUsage);
+  document.addEventListener?.("visibilitychange", renderUsage);
+  window.addEventListener("storage", event => {
+    if (event.key === EMAIL_KEY || event.key === null) {
+      const nextEmail = readStorage(EMAIL_KEY);
+      const address = validEmail(nextEmail) ? nextEmail : "";
+      if (address !== activeEmail) setActiveEmail(address,"Correo actualizado desde otra ventana.");
+    }
+    if (event.key === USAGE_KEY || event.key === null) renderUsage();
+  });
+  renderUsage();
+
   // --- Traducción ---
-  // MyMemory: API pública, 500 bytes por consulta. Sin claves ni correos.
+  // MyMemory: API pública, 500 bytes por consulta. Correo optativo sin claves privadas.
   const ENDPOINT = "https://api.mymemory.translated.net/get";
   // Caché efímera de fragmentos para no repetir las mismas consultas.
   const segmentCache = new Map();
@@ -78,7 +196,10 @@
       let result = segmentCache.get(cacheKey);
       if (result === undefined) {
         const url = new URL(ENDPOINT);
-        url.search = new URLSearchParams({ q: text, langpair: from + "|" + to, mt: "1" }).toString();
+        const params = new URLSearchParams({ q: text, langpair: from + "|" + to, mt: "1" });
+        if (activeEmail) params.set("de",activeEmail);
+        url.search = params.toString();
+        recordOnlineAttempt(text);
         const response = await fetch(url.href, {
           signal: controller.signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer"
         });
@@ -224,7 +345,9 @@
       if (generation !== requestId || key !== inputKey()) return;
       if (controller.signal.aborted && !timedOut) return;
       const detail = timedOut ? "El servicio tardó demasiado." :
-        error.kind === "quota" || error.http === 429 ? "Se alcanzó el límite gratuito de MyMemory." :
+        error.kind === "quota" || error.http === 429
+          ? (activeEmail ? "MyMemory informó que se alcanzó su límite gratuito. Podés usar el motor local o esperar."
+                         : "MyMemory informó que se alcanzó su límite gratuito. Podés configurar tu correo para solicitar una cuota mayor.") :
         error.kind === "local" ? "Motor local no disponible o idioma sin descargar. Probá con Traducir / reintentar o elegí En línea." :
         error.kind === "offline" ? "Necesitás conexión o un motor local listo." :
         error.http ? "MyMemory respondió con un error (" + error.http + ")." :
@@ -237,7 +360,7 @@
     }
   }
   recognized.addEventListener("input", scheduleTranslation);
-  engine.addEventListener("change", scheduleTranslation);
+  engine.addEventListener("change", () => { savePreferences(); scheduleTranslation(); });
   translated.addEventListener("input", resultButtons);
   translateButton.addEventListener("click", () => runTranslation(true));
 
@@ -381,8 +504,9 @@
     connectionButtons();
     setStatus("Listo", "Texto borrado.");
   });
-  source.addEventListener("change", scheduleTranslation);
+  source.addEventListener("change", () => { savePreferences(); scheduleTranslation(); });
   target.addEventListener("change", () => {
+    savePreferences();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     scheduleTranslation();
   });

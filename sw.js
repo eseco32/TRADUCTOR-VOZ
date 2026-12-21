@@ -1,6 +1,6 @@
-/* TRADUCTOR-VOZ 1.2 — almacena únicamente la interfaz local. */
+/* TRADUCTOR-VOZ 1.3 — almacena únicamente la interfaz local. */
 const CACHE_PREFIX = "traductor-voz-v";
-const CACHE_NAME = CACHE_PREFIX + "1.2";
+const CACHE_NAME = CACHE_PREFIX + "1.3";
 const SCOPE = self.registration.scope;
 const HOME = new URL("index.html", SCOPE).href;
 const ASSETS = ["index.html", "app.js", "manifest.json", "icon-192.png", "icon-512.png", "icon-maskable.png"]
