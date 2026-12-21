@@ -1,48 +1,97 @@
 <!doctype html>
-<html lang="es">
+<html lang="es-AR">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="theme-color" content="#2f6fed" />
-  <link rel="manifest" href="manifest.json">
-  <title>Traductor por Voz (PWA)</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f6fed">
+  <meta name="description" content="Traductor por voz y texto. Escuchá, traducí y leé en otro idioma.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <title>Traductor por Voz 1.1</title>
   <style>
-    :root { font-family: system-ui, Arial, sans-serif; }
-    body { margin: 0; background:#f6f7fb; color:#111; }
-    .wrap { max-width: 980px; margin: 0 auto; padding: 18px; }
-    h1 { margin: 0 0 6px; font-size: 20px; }
-    p  { margin: 0 0 12px; color:#333; font-size: 14px; }
-    .card { background:#fff; border-radius: 16px; padding: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.08); }
-    .row { display: grid; grid-template-columns: 1fr; gap: 10px; }
-    .two { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
-    @media (max-width: 700px){ .two{ grid-template-columns:1fr; } }
-    label { display:block; font-size: 12px; color:#444; margin-bottom: 6px; }
-    select, button, textarea {
-      width: 100%; padding: 11px 12px; border-radius: 12px; border:1px solid #d6d9e6;
-      font-size: 14px; background:#fff;
+    :root{font-family:system-ui,Arial,sans-serif;color:#142239;background:#f6f7fb;color-scheme:light;font-size:16px}
+    *{box-sizing:border-box}
+    body{margin:0}
+    .wrap{max-width:1000px;margin:auto;padding:clamp(12px,3vw,28px)}
+    .card{background:#fff;border:1px solid #dfe5f0;border-radius:20px;padding:clamp(14px,3vw,26px);box-shadow:0 8px 28px #21375e0d}
+    .header{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+    .brand{display:flex;gap:12px;align-items:center;min-width:0}
+    .brand img{width:58px;height:58px;border-radius:14px;flex:none}
+    h1{margin:0;font-size:clamp(21px,4vw,27px);line-height:1.12}
+    .version{font-size:12px;color:#5b6b81;font-weight:600}
+    .intro{margin:4px 0 0;font-size:14px;color:#526178}
+    .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+    label{display:block;color:#334864;font-size:14px;font-weight:700;margin-bottom:8px}
+    select,textarea,button{font:inherit}
+    select,textarea{width:100%;padding:12px;border-radius:12px;border:1px solid #cbd4e2;background:white;color:#142239}
+    select{min-height:48px}
+    textarea{min-height:176px;resize:vertical;background:#fbfcff;line-height:1.55}
+    textarea[readonly]{background:#f1f5fa}
+    .panels{margin-top:20px}
+    button{min-height:44px;padding:10px 14px;border-radius:11px;border:1px solid transparent;background:#245ed1;color:white;font-weight:700;cursor:pointer;line-height:1.25}
+    button.secondary{background:#edf2fa;color:#1b3d76;border-color:#d4dfef}
+    button.danger{background:#c52b38;color:white}
+    button:disabled{opacity:.46;cursor:not-allowed}
+    :focus-visible{outline:3px solid #668df0;outline-offset:2px}
+    .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+    .status{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:16px;padding:12px;background:#f4f7fc;border-radius:12px;min-height:52px}
+    .pill{display:inline-flex;align-items:center;padding:5px 9px;border-radius:999px;background:#e4ebff;color:#183c8a;font-size:12px;font-weight:700;white-space:nowrap}
+    .pill.offline{background:#fff0df;color:#884400}
+    #statusText,#voiceStatus,#pwaStatus{color:#4d5d72;font-size:13px;overflow-wrap:anywhere}
+    #voiceStatus{margin:8px 0 0;min-height:1.2em}
+    #networkPill{margin-left:auto}
+    .install-help,.update-box{padding:12px 14px;border:1px solid #d4dfef;border-radius:12px;background:#f6f8ff;margin-bottom:16px;font-size:14px;line-height:1.5}
+    .install-help p,.update-box p{margin:4px 0 8px}
+    .install-help ul{padding-left:20px;margin:6px 0}
+    .update-box button{margin-top:5px}
+    .footer{border-top:1px solid #e1e7f0;margin-top:17px;padding-top:12px}
+    .footer p{font-size:12px;color:#526178;line-height:1.45;margin:4px 0}
+    .header button{flex:none}
+    [hidden]{display:none!important}
+    @media(max-width:700px){
+      .two{grid-template-columns:1fr;gap:14px}
+      .header{margin-bottom:16px}
+      textarea{min-height:135px}
+      .panels{margin-top:17px}
+      #networkPill{margin-left:0}
+      .actions button{flex:1 1 auto}
+      .header button{width:100%}
     }
-    textarea{ min-height: 140px; resize: vertical; background:#fbfcff; }
-    button { cursor: pointer; border: 0; background:#2f6fed; color:#fff; font-weight: 700; }
-    button.secondary { background:#e9ecf6; color:#111; border:1px solid #d6d9e6; }
-    button.danger { background:#e83b3b; }
-    button:disabled { opacity:.55; cursor:not-allowed; }
-    .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top: 10px; }
-    .actions button { width: auto; padding: 10px 14px; }
-    .status { margin-top: 10px; font-size: 13px; color:#2b2b2b; display:flex; gap:10px; align-items:center; flex-wrap:wrap;}
-    .pill { display:inline-block; padding:4px 10px; border-radius: 999px; background:#eef2ff; color:#223; font-size:12px; }
-    .hint { font-size: 12px; color:#666; margin-top: 10px; line-height: 1.35; }
-    .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
   </style>
+  <script defer src="./app.js"></script>
 </head>
 <body>
-  <div class="wrap">
-    <div class="card">
-      <h1>🎙️ Traductor por voz (instalable)</h1>
-      <p>Hablás → se transcribe → se traduce automáticamente. Ideal Android Chrome/Edge.</p>
+  <main class="wrap">
+    <section class="card" aria-label="Traductor por voz">
+      <header class="header">
+        <div class="brand">
+          <img src="./icon-192.png" width="58" height="58" alt="">
+          <div>
+            <div class="version">Versión 1.1</div>
+            <h1>Traductor por Voz</h1>
+            <p class="intro">Hablá o escribí. Traducí y escuchá.</p>
+          </div>
+        </div>
+        <button id="btnInstall" class="secondary" type="button" aria-expanded="false" aria-controls="installHelp">↓ Instalar aplicación</button>
+      </header>
+
+      <section id="installHelp" class="install-help" hidden aria-label="Ayuda de instalación">
+        <strong>Instalar desde el navegador</strong>
+        <ul>
+          <li><b>Android:</b> en Chrome, menú ⋮ → Instalar aplicación o Añadir a la pantalla de inicio.</li>
+          <li><b>Windows:</b> en Edge, menú ⋯ → Aplicaciones → Instalar este sitio como una aplicación. En Chrome, buscá la opción de instalar en el menú.</li>
+        </ul>
+        <p>Si no aparece la opción, abrí la aplicación mediante HTTPS, actualizá el navegador y comprobá que no esté ya instalada.</p>
+      </section>
+      <section id="updateBox" class="update-box" hidden>
+        <strong>Nueva versión disponible</strong>
+        <p>Actualizá cuando termines: se recargará la aplicación y se perderá el texto de esta sesión.</p>
+        <button id="btnUpdate" type="button">Actualizar aplicación</button>
+      </section>
 
       <div class="two">
         <div>
-          <label for="sourceLang">Idioma de entrada (lo que hablás)</label>
+          <label for="sourceLang">Idioma de entrada</label>
           <select id="sourceLang">
             <option value="es-AR" selected>Español (Argentina)</option>
             <option value="es-ES">Español (España)</option>
@@ -54,7 +103,7 @@
           </select>
         </div>
         <div>
-          <label for="targetLang">Idioma de salida (traducción)</label>
+          <label for="targetLang">Idioma de salida</label>
           <select id="targetLang">
             <option value="en" selected>Inglés</option>
             <option value="es">Español</option>
@@ -65,213 +114,37 @@
           </select>
         </div>
       </div>
-
-      <div class="two" style="margin-top:12px;">
+      <div class="two panels">
         <div>
-          <label for="recognized">Texto reconocido</label>
-          <textarea id="recognized" placeholder="Acá aparece lo que entiende el micrófono…"></textarea>
+          <label for="recognized">Texto de entrada</label>
+          <textarea id="recognized" placeholder="Escribí aquí o tocá Escuchar para usar el micrófono."></textarea>
           <div class="actions">
-            <button id="btnStart">▶️ Escuchar</button>
-            <button id="btnStop" class="danger" disabled>⏹️ Parar</button>
-            <button id="btnClear" class="secondary">🧹 Limpiar</button>
+            <button id="btnStart" type="button">🎙 Escuchar</button>
+            <button id="btnStop" class="danger" type="button" disabled>■ Parar</button>
+            <button id="btnClear" class="secondary" type="button">Limpiar</button>
           </div>
+          <p id="voiceStatus" role="status" aria-live="polite"></p>
         </div>
-
         <div>
           <label for="translated">Traducción</label>
-          <textarea id="translated" placeholder="Acá aparece la traducción…"></textarea>
+          <textarea id="translated" placeholder="Aquí aparecerá la traducción."></textarea>
           <div class="actions">
-            <button id="btnSpeak" class="secondary">🔊 Leer</button>
-            <button id="btnCopy" class="secondary">📋 Copiar</button>
+            <button id="btnTranslate" type="button" disabled>Traducir / reintentar</button>
+            <button id="btnSpeak" class="secondary" type="button" disabled>🔊 Leer</button>
+            <button id="btnCopy" class="secondary" type="button" disabled>Copiar</button>
           </div>
         </div>
       </div>
-
-      <div class="status">
+      <div class="status" role="status" aria-live="polite">
         <span class="pill" id="pill">Listo</span>
-        <span id="statusText">—</span>
-        <span class="pill" id="netPill">🌐 online</span>
+        <span id="statusText">Escribí un texto o usá el micrófono.</span>
+        <span class="pill" id="networkPill">Conexión</span>
       </div>
-
-      <div class="hint">
-        🔒 Para que el micrófono funcione en celular, abrilo por <b>HTTPS</b> (ej. GitHub Pages / Netlify).<br/>
-        Traducción: usa <span class="mono">LibreTranslate</span> demo (puede tener límites).
-      </div>
-    </div>
-  </div>
-
-<script>
-(() => {
-  // Registrar Service Worker (PWA offline UI)
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
-
-  // --- UI ---
-  const sourceLangEl = document.getElementById('sourceLang');
-  const targetLangEl = document.getElementById('targetLang');
-  const recognizedEl = document.getElementById('recognized');
-  const translatedEl = document.getElementById('translated');
-  const btnStart = document.getElementById('btnStart');
-  const btnStop = document.getElementById('btnStop');
-  const btnClear = document.getElementById('btnClear');
-  const btnSpeak = document.getElementById('btnSpeak');
-  const btnCopy = document.getElementById('btnCopy');
-  const pill = document.getElementById('pill');
-  const statusText = document.getElementById('statusText');
-  const netPill = document.getElementById('netPill');
-
-  const setStatus = (state, text) => {
-    pill.textContent = state;
-    statusText.textContent = text || '';
-  };
-
-  const setNet = () => {
-    netPill.textContent = navigator.onLine ? "🌐 online" : "📴 sin internet";
-  };
-  window.addEventListener("online", setNet);
-  window.addEventListener("offline", setNet);
-  setNet();
-
-  // --- Speech Recognition ---
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) {
-    setStatus("No compatible", "Este navegador no soporta SpeechRecognition. En Android: probá Chrome/Edge.");
-    btnStart.disabled = true;
-    return;
-  }
-
-  const rec = new SpeechRecognition();
-  rec.interimResults = true;
-  rec.continuous = true;
-  rec.maxAlternatives = 1;
-
-  let isListening = false;
-  let finalTranscript = "";
-  let lastTranslatedSource = "";
-
-  const toTranslateCode = (locale) => (locale || "es").split("-")[0].toLowerCase();
-
-  const translate = async (text) => {
-    const q = (text || "").trim();
-    if (!q) { translatedEl.value = ""; return; }
-
-    const source = toTranslateCode(sourceLangEl.value);
-    const target = (targetLangEl.value || "en").toLowerCase();
-
-    if (q === lastTranslatedSource) return;
-    lastTranslatedSource = q;
-
-    if (!navigator.onLine) {
-      setStatus("Sin internet", "La traducción requiere conexión.");
-      return;
-    }
-
-    setStatus("Traduciendo…", `De ${source} → ${target}`);
-    try {
-      const res = await fetch("https://libretranslate.de/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ q, source, target, format: "text" })
-      });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const data = await res.json();
-      translatedEl.value = data.translatedText || "";
-      setStatus("Listo", "Traducción actualizada");
-    } catch (err) {
-      setStatus("Error", "No se pudo traducir (posible límite del servicio).");
-      console.error(err);
-    }
-  };
-
-  let tmr = null;
-  const translateSoon = (text) => {
-    clearTimeout(tmr);
-    tmr = setTimeout(() => translate(text), 350);
-  };
-
-  rec.onstart = () => {
-    isListening = true;
-    btnStart.disabled = true;
-    btnStop.disabled = false;
-    setStatus("Escuchando", "Hablá cerca del micrófono…");
-  };
-
-  rec.onend = () => {
-    isListening = false;
-    btnStart.disabled = false;
-    btnStop.disabled = true;
-    setStatus("Detenido", "—");
-  };
-
-  rec.onerror = (e) => {
-    setStatus("Error", e.error || "Error de reconocimiento");
-  };
-
-  rec.onresult = (event) => {
-    let interim = "";
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const txt = event.results[i][0].transcript;
-      if (event.results[i].isFinal) finalTranscript += txt + " ";
-      else interim += txt;
-    }
-    const combined = (finalTranscript + interim).trim();
-    recognizedEl.value = combined;
-    translateSoon(combined);
-  };
-
-  btnStart.addEventListener('click', async () => {
-    // En móviles conviene pedir permiso con gesto del usuario (este click)
-    finalTranscript = recognizedEl.value.trim();
-    lastTranslatedSource = "";
-    rec.lang = sourceLangEl.value;
-    try { rec.start(); } catch {}
-  });
-
-  btnStop.addEventListener('click', () => {
-    try { rec.stop(); } catch {}
-  });
-
-  btnClear.addEventListener('click', () => {
-    finalTranscript = "";
-    lastTranslatedSource = "";
-    recognizedEl.value = "";
-    translatedEl.value = "";
-    setStatus("Listo", "—");
-  });
-
-  sourceLangEl.addEventListener('change', () => {
-    if (isListening) rec.lang = sourceLangEl.value;
-    lastTranslatedSource = "";
-    translateSoon(recognizedEl.value);
-  });
-  targetLangEl.addEventListener('change', () => {
-    lastTranslatedSource = "";
-    translateSoon(recognizedEl.value);
-  });
-
-  btnSpeak.addEventListener('click', () => {
-    const text = translatedEl.value.trim();
-    if (!text) return;
-    const utter = new SpeechSynthesisUtterance(text);
-    const target = (targetLangEl.value || "en").toLowerCase();
-    utter.lang = target === "en" ? "en-US" : target;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utter);
-  });
-
-  btnCopy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(translatedEl.value);
-      setStatus("Copiado", "Traducción al portapapeles.");
-      setTimeout(() => setStatus("Listo","—"), 1200);
-    } catch {
-      setStatus("Error", "No pude copiar. Probá manualmente.");
-    }
-  });
-
-  setStatus("Listo", "Abrí por HTTPS y tocá “Escuchar”.");
-})();
-</script>
+      <footer class="footer">
+        <p id="pwaStatus" role="status">Comprobando disponibilidad sin conexión…</p>
+        <p>La interfaz puede abrirse sin conexión una vez guardada. La traducción usa LibreTranslate y requiere Internet; el reconocimiento depende del navegador y puede usar un servicio en línea. El texto se envía al servicio de traducción cuando se traduce.</p>
+      </footer>
+    </section>
+  </main>
 </body>
 </html>

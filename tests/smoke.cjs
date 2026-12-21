@@ -1,0 +1,94 @@
+// Offline, dependency-free smoke tests; no actual microphone or translation server.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const root = path.resolve(__dirname,"..");
+const read = f => fs.readFileSync(path.join(root,f),"utf8");
+const manifest = JSON.parse(read("manifest.json"));
+const html = read("index.html");
+for (const icon of manifest.icons) {
+  const bytes = fs.readFileSync(path.join(root, icon.src));
+  assert.equal(bytes.subarray(1,4).toString(),"PNG");
+  assert.equal(bytes.readUInt32BE(16)+"x"+bytes.readUInt32BE(20),icon.sizes);
+}
+assert.equal(manifest.display,"standalone");
+assert.equal(manifest.start_url,"./index.html");
+assert.equal(manifest.scope,"./");
+assert.match(html,/href="\.\/manifest\.json"/);
+assert.match(html,/src="\.\/app\.js"/);
+console.log("OK Manifest and PNG dimensions.");
+
+class Target {
+  constructor(){this.handlers={};this.value="";this.hidden=false;this.disabled=false;this.textContent="";this.classList={toggle(){}};}
+  addEventListener(k,f){(this.handlers[k] ||= []).push(f);}
+  setAttribute(){}
+  async emit(k,e={}){for(const f of this.handlers[k]||[]) await f(e);}
+  focus(){} select(){}
+}
+const fields=Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],new Target()]));
+fields.sourceLang.value="es-AR"; fields.targetLang.value="en";fields.installHelp.hidden=true;
+const window=new Target(); window.isSecureContext=true;window.matchMedia=()=>Object.assign(new Target(),{matches:false});
+const navigator={onLine:true, clipboard:{writeText:async()=>{}}};
+window.navigator=navigator;
+let recognition;
+window.SpeechRecognition=class {
+ start(){recognition=this; this.onstart?.();}
+ stop(){this.onend?.();}
+ abort(){this.onend?.();}
+};
+let jobs=new Map(), next=0, status=200, calls=[];
+const fetch=async(url,opts)=>{
+ calls.push(JSON.parse(opts.body));
+ return {ok:status===200,status,json:async()=>({translatedText:"TR "+JSON.parse(opts.body).q})};
+};
+const setTimeout=(fn,ms)=>{let id=++next;jobs.set(id,{fn,ms});return id;};
+const clearTimeout=id=>jobs.delete(id);
+async function flush(){
+ for(const [id,j] of [...jobs]) if(j.ms<1000 && jobs.has(id)){jobs.delete(id);await j.fn();}
+ await new Promise(resolve=>setImmediate(resolve));
+}
+const context={document:{getElementById:id=>fields[id]},window,navigator,fetch,AbortController,setTimeout,clearTimeout,console};
+vm.runInNewContext(read("app.js"),context);
+(async()=>{
+ await fields.btnInstall.emit("click");
+ assert.equal(fields.installHelp.hidden,false);
+ let promptCalled=false;
+ await window.emit("beforeinstallprompt",{preventDefault(){},prompt:async()=>{promptCalled=true;},userChoice:Promise.resolve({outcome:"accepted"})});
+ await fields.btnInstall.emit("click");
+ assert.equal(promptCalled,true);
+ assert.equal(fields.btnStart.disabled,false);
+ fields.recognized.value="hola";await fields.recognized.emit("input");await flush();
+ assert.equal(fields.translated.value,"TR hola");
+ fields.targetLang.value="fr";await fields.targetLang.emit("change");await flush();assert.equal(calls.at(-1).target,"fr");
+ status=429;fields.recognized.value="prueba";await fields.recognized.emit("input");await flush();
+ assert.equal(fields.pill.textContent,"Error");assert.equal(fields.recognized.value,"prueba");
+ status=200;await fields.btnTranslate.emit("click");await new Promise(resolve=>setImmediate(resolve));assert.equal(fields.translated.value,"TR prueba");
+ fields.recognized.value="otro";await fields.recognized.emit("input");fields.recognized.value="prueba";await fields.recognized.emit("input");await flush();assert.equal(fields.translated.value,"TR prueba");
+ await fields.btnClear.emit("click");assert.equal(fields.recognized.value,"");assert.equal(fields.translated.value,"");
+ navigator.onLine=false;await window.emit("offline");fields.recognized.value="sin red";await fields.recognized.emit("input");assert.equal(fields.pill.textContent,"Sin Internet");assert.equal(fields.btnTranslate.disabled,true);
+ fields.targetLang.value="es";await fields.targetLang.emit("change");await flush();assert.equal(fields.translated.value,"sin red");
+ navigator.onLine=true;await window.emit("online");fields.targetLang.value="en";await fields.targetLang.emit("change");await flush();assert.equal(fields.translated.value,"TR sin red");
+ await fields.btnClear.emit("click");await fields.btnStart.emit("click");assert.equal(fields.recognized.readOnly,true);
+ recognition.onresult({resultIndex:0,results:[[{transcript:"buen día"}]]});await flush();assert.equal(fields.translated.value,"TR buen día");
+ await fields.btnStop.emit("click");assert.equal(fields.btnStart.disabled,false);
+ await fields.btnStart.emit("click");recognition.onerror({error:"not-allowed"});assert.match(fields.voiceStatus.textContent,/Permiso/);assert.equal(fields.btnStart.disabled,false);
+ console.log("OK Installation-button events, typed translation, language changes, errors/retry, clear, offline, reconnect, microphone mock.");
+ // Test app-shell cache and fetch policy using mock CacheStorage.
+ const handlers={}; const scope="https://example.test/TRADUCTOR-VOZ/";
+ let cached=[],deleted=[],claimed=false;
+ const cache={addAll:async list=>{cached=list.map(r=>r.url);},match:async req=>cached.includes(typeof req==="string"?req:req.url)?{cached:true}:undefined};
+ const self={registration:{scope},addEventListener:(type,fn)=>handlers[type]=fn,clients:{claim:async()=>claimed=true},skipWaiting(){}};
+ vm.runInNewContext(read("sw.js"),{self,URL,Request,caches:{open:async()=>cache,keys:async()=>["traductor-voz-v1","traductor-voz-v1.1","unrelated"],delete:async k=>deleted.push(k)},fetch:async()=>({cached:false})});
+ async function lifecycle(type){let result;handlers[type]({waitUntil:p=>result=p});await result;}
+ await lifecycle("install");assert.equal(cached.length,6);
+ for(const cachedURL of cached)assert.equal(fs.existsSync(path.join(root,new URL(cachedURL).pathname.split("/").at(-1))),true);
+ await lifecycle("activate");assert.deepEqual(deleted,["traductor-voz-v1"]);assert.equal(claimed,true);
+ async function fetchEvent(request){let result;handlers.fetch({request,respondWith:p=>result=p});return result;}
+ assert.equal((await fetchEvent({url:scope,method:"GET",mode:"navigate"})).cached,true);
+ assert.equal((await fetchEvent({url:scope+"app.js",method:"GET",mode:"cors"})).cached,true);
+ assert.equal(await fetchEvent({url:"https://libretranslate.de/translate",method:"POST",mode:"cors"}),undefined);
+ assert.equal(await fetchEvent({url:"https://example.test/other/page",method:"GET",mode:"navigate"}),undefined);
+ console.log("OK Service Worker shell cache, targeted cleanup, offline navigation, bypass external POST.");
+ console.log("All smoke tests passed (simulated APIs; not real browser install/voice/translation).");
+})().catch(error=>{console.error(error);process.exitCode=1;});
